@@ -66,6 +66,15 @@ export async function bufferDriverLocation(
   await pipeline.exec();
 }
 
+/** Forget a driver's buffered position (they went offline). */
+export async function clearDriverPosition(driverId: string): Promise<void> {
+  try {
+    await redis.del(`${DRIVER_POS_PREFIX}${driverId}`);
+  } catch (err) {
+    logger.warn({ err, driverId }, 'Could not clear buffered driver position');
+  }
+}
+
 // --- Flush all buffered positions to DB ------------------------------------
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -118,7 +127,6 @@ export async function flushLocationBuffer(): Promise<void> {
       await prisma.$executeRaw`
         UPDATE drivers d
         SET current_location = ST_SetSRID(ST_MakePoint(v.lng, v.lat), 4326)::geography,
-            is_online = true,
             location_updated_at = NOW()
         FROM (
           -- drivers.id is TEXT (Prisma String), so compare as text, not uuid.
@@ -126,7 +134,11 @@ export async function flushLocationBuffer(): Promise<void> {
                  unnest(${chunk.map((p) => p.lng)}::float8[]) AS lng,
                  unnest(${chunk.map((p) => p.lat)}::float8[]) AS lat
         ) v
-        WHERE d.id = v.id
+        -- Only refresh drivers who are ALREADY online. This flush must never switch a
+        -- driver online: that happens only through POST /driver/online (rules + face
+        -- check), otherwise a driver who tapped "Go offline" came back online here
+        -- within a minute, because their last position was still buffered.
+        WHERE d.id = v.id AND d.is_online = true
       `;
     }
 

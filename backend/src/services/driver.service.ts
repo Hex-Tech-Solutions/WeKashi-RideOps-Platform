@@ -7,7 +7,8 @@ import { noExpiredDocSql } from '../lib/rideEligibility';
 import { faceCheckOkSql, hasValidFaceCheck, getFaceCheckState } from './faceCheck.service';
 import { listExpiringDocs } from './docExpiry.service';
 import { logger } from '../lib/logger';
-import { bufferDriverLocation } from '../lib/locationBuffer';
+import { bufferDriverLocation, clearDriverPosition } from '../lib/locationBuffer';
+import { isDriverOnline, setDriverOnlineCache } from '../lib/driverOnlineCache';
 import { getDriverActiveRide } from '../lib/activeRideCache';
 import { JOINING_BONUS_CREDITS } from '../lib/creditPacks';
 import { listAwaitingDocs } from '../lib/awaitingDocs';
@@ -510,6 +511,13 @@ export async function updateDriverLocation(
   // ── Find active ride (Redis-cached; invalidated on every ride state change) ─
   const activeRide = await getDriverActiveRide(driverId);
 
+  // An offline driver is not tracked: a ping that arrives after "Go offline" is
+  // dropped. (A driver on a ride is always tracked, for the supervisor and SOS.)
+  if (!activeRide && !(await isDriverOnline(driverId))) {
+    logger.debug({ driverId }, 'Ignored location ping from an offline driver');
+    return;
+  }
+
   // ── Buffer position in Redis (bulk DB write happens every 60s) ────────────
   // This replaces the direct DB write on every ping.
   await bufferDriverLocation(
@@ -686,6 +694,10 @@ export async function setDriverOnlineStatus(
     // it fresh (see locationBuffer.ts).
     data: { isOnline, locationUpdatedAt: isOnline ? new Date() : null },
   });
+  // Order matters: flip the cached flag first so a ping landing right now is
+  // rejected, then drop the buffered position so the next flush cannot use it.
+  await setDriverOnlineCache(driverId, isOnline);
+  if (!isOnline) await clearDriverPosition(driverId);
 }
 
 // Rides currently broadcasting that this driver has a pending offer for.
