@@ -1562,7 +1562,9 @@ const DOC_LABELS: Record<string, string> = {
 };
 /** e.g. "Insurance (renewal), PUC" */
 export function pendingDocsText(list: DriverRow["pendingDocList"]): string {
-  return (list ?? []).map((x) => ``).join(", ");
+  return (list ?? [])
+    .map((x) => `${DOC_LABELS[x.type] ?? x.type}${x.renewal ? " (renewal)" : ""}`)
+    .join(", ");
 }
 
 /**

@@ -10,6 +10,7 @@ import { logger } from '../lib/logger';
 import { bufferDriverLocation } from '../lib/locationBuffer';
 import { getDriverActiveRide } from '../lib/activeRideCache';
 import { JOINING_BONUS_CREDITS } from '../lib/creditPacks';
+import { listAwaitingDocs } from '../lib/awaitingDocs';
 
 // Next-ride queueing: a driver whose in-progress ride's drop is within this
 // straight-line distance of their current location is "finishing" and becomes
@@ -168,7 +169,10 @@ export async function listDrivers(filters: {
     where.status = { notIn: ['removed', 'rejected', 'blacklisted'] };
     where.NOT = { status: 'active', kycStatus: 'approved' };
   }
-  if (filters.docsPending) where.documents = { some: { status: 'pending' } };
+  if (filters.docsPending) {
+    const awaiting = await listAwaitingDocs({ vendorId: filters.vendorId });
+    where.id = { in: [...new Set(awaiting.map((a) => a.driverId))] };
+  }
   const q = filters.q?.trim();
   if (q) {
     where.OR = [
@@ -196,29 +200,14 @@ export async function listDrivers(filters: {
   // Which documents each driver on this page has waiting for review. A pending
   // upload of a type the driver already has VERIFIED is a renewal / replacement:
   // it never changes KYC, so an approved driver can still have documents to review.
-  const pendingRows = drivers.length
-    ? await prisma.driverDocument.findMany({
-        where: { driverId: { in: drivers.map((d) => d.id) }, status: 'pending' },
-        select: { driverId: true, type: true },
-      })
-    : [];
-  const verifiedRows = pendingRows.length
-    ? await prisma.driverDocument.findMany({
-        where: {
-          driverId: { in: [...new Set(pendingRows.map((r) => r.driverId))] },
-          type: { in: [...new Set(pendingRows.map((r) => r.type))] },
-          status: 'verified',
-        },
-        select: { driverId: true, type: true },
-      })
-    : [];
-  const verified = new Set(verifiedRows.map((r) => `:`));
+  // Uploads superseded by a newer reviewed upload of the same type are NOT counted.
+  const pendingRows = drivers.length ? await listAwaitingDocs({ driverIds: drivers.map((d) => d.id) }) : [];
   const pendingList = new Map<string, Array<{ type: string; renewal: boolean }>>();
   const pendingCount = new Map<string, number>();
   for (const r of pendingRows) {
     pendingCount.set(r.driverId, (pendingCount.get(r.driverId) ?? 0) + 1);
     const list = pendingList.get(r.driverId) ?? [];
-    if (!list.some((x) => x.type === r.type)) list.push({ type: r.type, renewal: verified.has(`:`) });
+    if (!list.some((x) => x.type === r.type)) list.push({ type: r.type, renewal: r.renewal });
     pendingList.set(r.driverId, list);
   }
   const docInfo = (id: string) => ({
@@ -278,7 +267,7 @@ export async function getFleetSummary(vendorId: string) {
     prisma.driver.count({ where: { vendorId, status: 'pending' } }),
     prisma.driver.count({ where: { ...base, OR: [{ kycStatus: 'pending' }, { status: 'pending' }] } }),
     prisma.driver.count({ where: { ...base, status: 'blacklisted' } }),
-    prisma.driver.count({ where: { ...base, documents: { some: { status: 'pending' } } } }),
+    listAwaitingDocs({ vendorId }).then((rows) => new Set(rows.map((r) => r.driverId)).size),
     prisma.ride.aggregate({ where: completedWhere, _sum: { price: true }, _count: { _all: true } }),
     prisma.ride.groupBy({
       by: ['driverId'],

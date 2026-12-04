@@ -8,6 +8,7 @@ import { recomputeKycStatus, grantBonusIfKycApproved } from './kyc.service';
 import { logger } from '../lib/logger';
 import { notifyDocumentRejected, notifyKycApproved } from './driverNotice.service';
 import { JOINING_BONUS_CREDITS } from '../lib/creditPacks';
+import { listAwaitingDocs } from '../lib/awaitingDocs';
 
 /**
  * Check, before the file is stored, that the driver may upload a new version
@@ -133,10 +134,6 @@ export async function setDocumentStatus(
 
 // Count pending documents per vendor — used for approval badge in vendor nav
 export async function countPendingDocsForVendor(vendorId: string): Promise<number> {
-  return prisma.driverDocument.count({
-    where: {
-      status: 'pending',
-      driver: { vendorId },
-    },
-  });
+  // Same rule as the Drivers tab: uploads superseded by a newer reviewed upload don't count.
+  return (await listAwaitingDocs({ vendorId })).length;
 }
