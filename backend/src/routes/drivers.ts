@@ -69,6 +69,9 @@ export function createDriversRouter(io: IoServer): Router {
         const { page, limit } = parsePagination(req.query.page, req.query.limit);
         const status = req.query.status as string | undefined;
         const q = typeof req.query.q === 'string' ? req.query.q.slice(0, 50) : undefined;
+        const view = ['active', 'pending', 'blacklisted'].includes(String(req.query.view))
+          ? (req.query.view as 'active' | 'pending' | 'blacklisted')
+          : undefined;
         let vendorId: string | undefined;
         if (req.user?.role === 'vendor') {
           // Fail-closed: throws if the vendor record can't be resolved, so a
@@ -79,7 +82,7 @@ export function createDriversRouter(io: IoServer): Router {
           vendorId = req.query.vendorId as string | undefined;
         }
 
-        const result = await listDrivers({ vendorId, status, q, withStats: req.query.withStats === '1', page, limit });
+        const result = await listDrivers({ vendorId, status, q, withStats: req.query.withStats === '1', view, docsPending: req.query.docsPending === '1', page, limit });
         res.json(result);
       } catch (err) {
         next(err);

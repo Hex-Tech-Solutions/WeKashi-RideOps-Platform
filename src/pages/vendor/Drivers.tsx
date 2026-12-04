@@ -4,7 +4,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { useDrivers, useUpdateDriverStatus, usePendingDocsCount, vehicleSummary } from "@/lib/queries";
+import { useDrivers, useUpdateDriverStatus, usePendingDocsCount, useDriverSummary, driverDisplayStatus, vehicleSummary } from "@/lib/queries";
 import { DriverDetailDrawer } from "@/components/DriverDetailDrawer";
 import { Pager } from "@/components/PagedList";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
@@ -14,11 +14,19 @@ import { toast } from "sonner";
 const PAGE_SIZE = 25;
 export default function Drivers() {
   const [q, setQ] = useState("");
-  const [status, setStatus] = useState<"all" | "active" | "pending" | "blacklisted">("all");
+  const [status, setStatus] = useState<"all" | "active" | "pending" | "blacklisted" | "docs">("all");
   const [page, setPage] = useState(1);
   const debouncedQ = useDebouncedValue(q, 300);
   // Search, status filter and paging all run on the server, so every driver is reachable.
-  const { data: driversData, isLoading } = useDrivers({ status, q: debouncedQ, page, limit: PAGE_SIZE, withStats: true });
+  const { data: driversData, isLoading } = useDrivers({
+    view: status === "active" || status === "pending" || status === "blacklisted" ? status : undefined,
+    docsPending: status === "docs",
+    q: debouncedQ,
+    page,
+    limit: PAGE_SIZE,
+    withStats: true,
+  });
+  const { data: summary } = useDriverSummary();
   useEffect(() => { setPage(1); }, [status, debouncedQ]);
   const { data: pendingData } = usePendingDocsCount();
   const updateStatus = useUpdateDriverStatus();
@@ -56,10 +64,13 @@ export default function Drivers() {
         description="All drivers in your fleet."
         actions={
           pendingDocsCount > 0 ? (
-            <Badge className="bg-warning text-warning-foreground text-xs px-2.5 py-1">
-              <AlertTriangle className="h-3.5 w-3.5 mr-1" />
-              {pendingDocsCount} document{pendingDocsCount !== 1 ? "s" : ""} awaiting approval
-            </Badge>
+            <button type="button" onClick={() => setStatus("docs")} title="Show the drivers who uploaded these documents">
+              <Badge className="bg-warning text-warning-foreground text-xs px-2.5 py-1 cursor-pointer">
+                <AlertTriangle className="h-3.5 w-3.5 mr-1" />
+                {pendingDocsCount} document{pendingDocsCount !== 1 ? "s" : ""} awaiting approval
+                {summary ? ` · ${summary.drivers.docsPendingDrivers} driver${summary.drivers.docsPendingDrivers !== 1 ? "s" : ""}` : ""}
+              </Badge>
+            </button>
           ) : undefined
         }
       />
@@ -82,6 +93,14 @@ export default function Drivers() {
                   {s}
                 </Button>
               ))}
+              <Button
+                size="sm"
+                variant={status === "docs" ? "default" : "outline"}
+                className={status === "docs" ? "" : "border-warning/50 text-warning"}
+                onClick={() => setStatus("docs")}
+              >
+                Docs to review{summary ? ` (${summary.drivers.docsPendingDrivers})` : ""}
+              </Button>
             </div>
             <Badge variant="outline" className="ml-auto">{total} drivers</Badge>
           </div>
@@ -113,7 +132,7 @@ export default function Drivers() {
                 {filtered.map((d) => (
                   <tr
                     key={d.id}
-                    className="border-b last:border-0 hover:bg-muted/40 cursor-pointer"
+                    className={`border-b last:border-0 hover:bg-muted/40 cursor-pointer ${(d.pendingDocs ?? 0) > 0 ? "bg-warning/5" : ""}`}
                     onClick={() => setSelectedDriverId(d.id)}
                   >
                     {/* Driver */}
@@ -125,6 +144,11 @@ export default function Drivers() {
                         <div>
                           <div className="font-medium">{d.fullName}</div>
                           <div className="text-xs text-muted-foreground">{d.phone}</div>
+                          {(d.pendingDocs ?? 0) > 0 && (
+                            <Badge className="mt-1 bg-warning text-warning-foreground text-[10px] px-1.5 py-0">
+                              {d.pendingDocs} doc{d.pendingDocs === 1 ? "" : "s"} to review
+                            </Badge>
+                          )}
                           {d.altPhone && (
                             <div className="text-xs text-muted-foreground">{d.altPhone}</div>
                           )}
@@ -169,8 +193,8 @@ export default function Drivers() {
                         <Badge variant="outline" className={statusVariant(d.kycStatus)}>
                           KYC: {d.kycStatus}
                         </Badge>
-                        <Badge variant="outline" className={statusVariant(d.status)}>
-                          {d.status}
+                        <Badge variant="outline" className={statusVariant(driverDisplayStatus(d))}>
+                          {driverDisplayStatus(d)}
                         </Badge>
                       </div>
                     </td>

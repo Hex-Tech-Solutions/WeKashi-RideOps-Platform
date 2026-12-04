@@ -139,6 +139,13 @@ export async function listDrivers(filters: {
   status?: string;
   /** Free-text search: name, phone(s), DL / gov ID, vehicle number or vendor name (case-insensitive). */
   q?: string;
+  /**
+   * Effective status, as the Drivers tab shows it: ACTIVE only when the account is
+   * active AND KYC is approved; PENDING is everything else that is not blacklisted.
+   */
+  view?: 'active' | 'pending' | 'blacklisted';
+  /** Only drivers who have uploaded at least one document awaiting review. */
+  docsPending?: boolean;
   /** Attach per-driver ride count, completed count and earnings (completed fares). */
   withStats?: boolean;
   page?: number;
@@ -152,6 +159,16 @@ export async function listDrivers(filters: {
   const where: Record<string, unknown> = { status: { notIn: ['removed', 'rejected'] } };
   if (filters.vendorId) where.vendorId = filters.vendorId;
   if (filters.status && filters.status !== 'removed' && filters.status !== 'rejected') where.status = filters.status;
+  if (filters.view === 'active') {
+    where.status = 'active';
+    where.kycStatus = 'approved';
+  } else if (filters.view === 'blacklisted') {
+    where.status = 'blacklisted';
+  } else if (filters.view === 'pending') {
+    where.status = { notIn: ['removed', 'rejected', 'blacklisted'] };
+    where.NOT = { status: 'active', kycStatus: 'approved' };
+  }
+  if (filters.docsPending) where.documents = { some: { status: 'pending' } };
   const q = filters.q?.trim();
   if (q) {
     where.OR = [
@@ -176,7 +193,18 @@ export async function listDrivers(filters: {
     prisma.driver.count({ where }),
   ]);
 
-  if (!filters.withStats) return { drivers, total, page, limit };
+  // How many documents each driver on this page has waiting for review.
+  const docGroups = drivers.length
+    ? await prisma.driverDocument.groupBy({
+        by: ['driverId'],
+        where: { driverId: { in: drivers.map((d) => d.id) }, status: 'pending' },
+        _count: { _all: true },
+      })
+    : [];
+  const pendingDocs = new Map(docGroups.map((g) => [g.driverId, g._count._all]));
+  if (!filters.withStats) {
+    return { drivers: drivers.map((d) => ({ ...d, pendingDocs: pendingDocs.get(d.id) ?? 0 })), total, page, limit };
+  }
 
   // Per-driver numbers for just this page's drivers, computed in the database over
   // ALL their rides (not a capped recent-rides list).
@@ -200,7 +228,11 @@ export async function listDrivers(filters: {
     stats.set(g.driverId, s);
   }
   return {
-    drivers: drivers.map((d) => ({ ...d, stats: stats.get(d.id) ?? { rides: 0, completed: 0, earnings: 0 } })),
+    drivers: drivers.map((d) => ({
+      ...d,
+      pendingDocs: pendingDocs.get(d.id) ?? 0,
+      stats: stats.get(d.id) ?? { rides: 0, completed: 0, earnings: 0 },
+    })),
     total,
     page,
     limit,
@@ -215,13 +247,15 @@ export async function listDrivers(filters: {
 export async function getFleetSummary(vendorId: string) {
   const base: Prisma.DriverWhereInput = { vendorId, status: { notIn: ['removed', 'rejected'] } };
   const completedWhere: Prisma.RideWhereInput = { status: 'completed', driver: { vendorId } };
-  const [total, active, online, pending, pendingKyc, blacklisted, completedAgg, topGroups] = await Promise.all([
+  const [total, active, online, pending, pendingKyc, blacklisted, docsPendingDrivers, completedAgg, topGroups] = await Promise.all([
     prisma.driver.count({ where: base }),
-    prisma.driver.count({ where: { ...base, status: 'active' } }),
+    // Active = account active AND KYC approved (same rule as the Drivers tab).
+    prisma.driver.count({ where: { ...base, status: 'active', kycStatus: 'approved' } }),
     prisma.driver.count({ where: { ...base, isOnline: true } }),
     prisma.driver.count({ where: { vendorId, status: 'pending' } }),
     prisma.driver.count({ where: { ...base, OR: [{ kycStatus: 'pending' }, { status: 'pending' }] } }),
     prisma.driver.count({ where: { ...base, status: 'blacklisted' } }),
+    prisma.driver.count({ where: { ...base, documents: { some: { status: 'pending' } } } }),
     prisma.ride.aggregate({ where: completedWhere, _sum: { price: true }, _count: { _all: true } }),
     prisma.ride.groupBy({
       by: ['driverId'],
@@ -254,7 +288,7 @@ export async function getFleetSummary(vendorId: string) {
       };
     });
   return {
-    drivers: { total, active, online, pending, pendingKyc, blacklisted },
+    drivers: { total, active, online, pending, pendingKyc, blacklisted, docsPendingDrivers },
     earnings: { total: completedAgg._sum.price ?? 0, completedRides: completedAgg._count._all },
     top,
   };

@@ -1550,6 +1550,17 @@ export interface DriverRow {
   photoUrl?: string | null;
   /** Present when requested with withStats: ALL the driver's rides, counted by the server. */
   stats?: { rides: number; completed: number; earnings: number };
+  /** Documents this driver has uploaded that still await review. */
+  pendingDocs?: number;
+}
+
+/**
+ * The status the Drivers tab shows: ACTIVE only when the account is active AND KYC
+ * is approved. Anything else that is not blacklisted is PENDING.
+ */
+export function driverDisplayStatus(d: Pick<DriverRow, "status" | "kycStatus">): "active" | "pending" | "blacklisted" {
+  if (d.status === "blacklisted") return "blacklisted";
+  return d.status === "active" && d.kycStatus === "approved" ? "active" : "pending";
 }
 
 /** One-line vehicle summary, e.g. "Sedan · Diesel · 4 seats". Never "null". */
@@ -1587,7 +1598,7 @@ export function useUpdateDriverProfile() {
   });
 }
 
-export function useDrivers(params?: { vendorId?: string; status?: string; q?: string; page?: number; limit?: number; withStats?: boolean }) {
+export function useDrivers(params?: { vendorId?: string; status?: string; q?: string; page?: number; limit?: number; withStats?: boolean; view?: "active" | "pending" | "blacklisted"; docsPending?: boolean }) {
   const sp = new URLSearchParams();
   if (params?.vendorId) sp.set("vendorId", params.vendorId);
   if (params?.status && params.status !== "all") sp.set("status", params.status);
@@ -1595,6 +1606,8 @@ export function useDrivers(params?: { vendorId?: string; status?: string; q?: st
   if (params?.page) sp.set("page", String(params.page));
   if (params?.limit) sp.set("limit", String(params.limit));
   if (params?.withStats) sp.set("withStats", "1");
+  if (params?.view) sp.set("view", params.view);
+  if (params?.docsPending) sp.set("docsPending", "1");
   const qs = sp.toString() ? `?${sp.toString()}` : "";
   return useQuery({
     queryKey: ["drivers", params ?? {}],
@@ -1607,7 +1620,7 @@ export function useDrivers(params?: { vendorId?: string; status?: string; q?: st
 
 /** Vendor headline numbers (dashboard, earnings, sidebar badge), counted by the server over the whole fleet. */
 export interface FleetSummary {
-  drivers: { total: number; active: number; online: number; pending: number; pendingKyc: number; blacklisted: number };
+  drivers: { total: number; active: number; online: number; pending: number; pendingKyc: number; blacklisted: number; docsPendingDrivers: number };
   earnings: { total: number; completedRides: number };
   top: Array<{ id: string; fullName: string; rating: number; rides: number; earnings: number }>;
 }
