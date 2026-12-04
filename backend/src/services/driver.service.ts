@@ -514,7 +514,9 @@ export async function updateDriverLocation(
   // An offline driver is not tracked: a ping that arrives after "Go offline" is
   // dropped. (A driver on a ride is always tracked, for the supervisor and SOS.)
   if (!activeRide && !(await isDriverOnline(driverId))) {
-    logger.debug({ driverId }, 'Ignored location ping from an offline driver');
+    // Info level on purpose: an offline phone that keeps pinging should be rare,
+    // and this is how to spot one in the logs (driver id only, no position).
+    logger.info({ driverId }, 'Ignored location ping from an offline driver');
     return;
   }
 
