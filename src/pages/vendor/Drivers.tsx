@@ -4,7 +4,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { useDrivers, useUpdateDriverStatus, usePendingDocsCount, useDriverSummary, driverDisplayStatus, vehicleSummary } from "@/lib/queries";
+import { useDrivers, useUpdateDriverStatus, usePendingDocsCount, useDriverSummary, driverDisplayStatus, pendingDocsText, vehicleSummary } from "@/lib/queries";
 import { DriverDetailDrawer } from "@/components/DriverDetailDrawer";
 import { Pager } from "@/components/PagedList";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
@@ -148,6 +148,9 @@ export default function Drivers() {
                             <Badge className="mt-1 bg-warning text-warning-foreground text-[10px] px-1.5 py-0">
                               {d.pendingDocs} doc{d.pendingDocs === 1 ? "" : "s"} to review
                             </Badge>
+                          )}
+                          {(d.pendingDocs ?? 0) > 0 && (
+                            <div className="text-[10px] text-warning mt-0.5">{pendingDocsText(d.pendingDocList)}</div>
                           )}
                           {d.altPhone && (
                             <div className="text-xs text-muted-foreground">{d.altPhone}</div>

@@ -193,17 +193,40 @@ export async function listDrivers(filters: {
     prisma.driver.count({ where }),
   ]);
 
-  // How many documents each driver on this page has waiting for review.
-  const docGroups = drivers.length
-    ? await prisma.driverDocument.groupBy({
-        by: ['driverId'],
+  // Which documents each driver on this page has waiting for review. A pending
+  // upload of a type the driver already has VERIFIED is a renewal / replacement:
+  // it never changes KYC, so an approved driver can still have documents to review.
+  const pendingRows = drivers.length
+    ? await prisma.driverDocument.findMany({
         where: { driverId: { in: drivers.map((d) => d.id) }, status: 'pending' },
-        _count: { _all: true },
+        select: { driverId: true, type: true },
       })
     : [];
-  const pendingDocs = new Map(docGroups.map((g) => [g.driverId, g._count._all]));
+  const verifiedRows = pendingRows.length
+    ? await prisma.driverDocument.findMany({
+        where: {
+          driverId: { in: [...new Set(pendingRows.map((r) => r.driverId))] },
+          type: { in: [...new Set(pendingRows.map((r) => r.type))] },
+          status: 'verified',
+        },
+        select: { driverId: true, type: true },
+      })
+    : [];
+  const verified = new Set(verifiedRows.map((r) => `:`));
+  const pendingList = new Map<string, Array<{ type: string; renewal: boolean }>>();
+  const pendingCount = new Map<string, number>();
+  for (const r of pendingRows) {
+    pendingCount.set(r.driverId, (pendingCount.get(r.driverId) ?? 0) + 1);
+    const list = pendingList.get(r.driverId) ?? [];
+    if (!list.some((x) => x.type === r.type)) list.push({ type: r.type, renewal: verified.has(`:`) });
+    pendingList.set(r.driverId, list);
+  }
+  const docInfo = (id: string) => ({
+    pendingDocs: pendingCount.get(id) ?? 0,
+    pendingDocList: pendingList.get(id) ?? [],
+  });
   if (!filters.withStats) {
-    return { drivers: drivers.map((d) => ({ ...d, pendingDocs: pendingDocs.get(d.id) ?? 0 })), total, page, limit };
+    return { drivers: drivers.map((d) => ({ ...d, ...docInfo(d.id) })), total, page, limit };
   }
 
   // Per-driver numbers for just this page's drivers, computed in the database over
@@ -230,7 +253,7 @@ export async function listDrivers(filters: {
   return {
     drivers: drivers.map((d) => ({
       ...d,
-      pendingDocs: pendingDocs.get(d.id) ?? 0,
+      ...docInfo(d.id),
       stats: stats.get(d.id) ?? { rides: 0, completed: 0, earnings: 0 },
     })),
     total,

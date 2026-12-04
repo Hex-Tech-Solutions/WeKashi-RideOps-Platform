@@ -1552,6 +1552,17 @@ export interface DriverRow {
   stats?: { rides: number; completed: number; earnings: number };
   /** Documents this driver has uploaded that still await review. */
   pendingDocs?: number;
+  /** Which document types are waiting; renewal = the driver already has a verified copy. */
+  pendingDocList?: Array<{ type: string; renewal: boolean }>;
+}
+
+const DOC_LABELS: Record<string, string> = {
+  aadhaar: "Aadhaar", dl: "Driving licence", rc: "RC", puc: "PUC", insurance: "Insurance",
+  fitness_certificate: "Fitness", commercial_permit: "Permit", road_tax: "Road tax", photo: "Photo",
+};
+/** e.g. "Insurance (renewal), PUC" */
+export function pendingDocsText(list: DriverRow["pendingDocList"]): string {
+  return (list ?? []).map((x) => ``).join(", ");
 }
 
 /**
