@@ -1,9 +1,10 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { PageHeader } from "@/components/RoleLayout";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { useDrivers, useUpdateDriverStatus, useRejectSignup, type DriverRow } from "@/lib/queries";
+import { useDrivers, useDriverSummary, useUpdateDriverStatus, useRejectSignup, type DriverRow } from "@/lib/queries";
+import { Pager } from "@/components/PagedList";
 import { Check, X, Loader2 } from "lucide-react";
 import { format } from "date-fns";
 import { toast } from "sonner";
@@ -15,14 +16,22 @@ import { toast } from "sonner";
  * are reviewed separately in the driver detail drawer, so they are not shown
  * on this page. One horizontal row per driver.
  */
+const PAGE_SIZE = 25;
 export default function Approvals() {
-  const { data, isLoading } = useDrivers();
+  const [filter, setFilter] = useState<"pending" | "all">("pending");
+  const [page, setPage] = useState(1);
+  // Filter and paging run on the server; the counts on the buttons are fleet-wide.
+  const { data, isLoading } = useDrivers({ status: filter === "pending" ? "pending" : undefined, page, limit: PAGE_SIZE });
+  const { data: summary } = useDriverSummary();
   const updateStatus = useUpdateDriverStatus();
   const rejectSignup = useRejectSignup();
-  const drivers = data?.drivers ?? [];
-  const pending = drivers.filter((d) => d.status === "pending");
-  const [filter, setFilter] = useState<"pending" | "all">("pending");
-  const list = filter === "pending" ? pending : drivers;
+  const list = data?.drivers ?? [];
+  const total = data?.total ?? 0;
+  const pendingCount = summary?.drivers.pending ?? 0;
+  const allCount = summary?.drivers.total ?? 0;
+  // Approving or rejecting removes a row; step back if that empties the last page.
+  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  useEffect(() => { if (page > pageCount) setPage(pageCount); }, [page, pageCount]);
 
   const approve = (id: string, name: string) =>
     updateStatus.mutate({ id, status: "active" }, {
@@ -45,8 +54,8 @@ export default function Approvals() {
         description="Approve new driver accounts. Documents and KYC are reviewed from the driver's details."
         actions={
           <div className="flex gap-2">
-            <Button size="sm" variant={filter === "pending" ? "default" : "outline"} onClick={() => setFilter("pending")}>Pending ({pending.length})</Button>
-            <Button size="sm" variant={filter === "all" ? "default" : "outline"} onClick={() => setFilter("all")}>All ({drivers.length})</Button>
+            <Button size="sm" variant={filter === "pending" ? "default" : "outline"} onClick={() => { setFilter("pending"); setPage(1); }}>Pending ({pendingCount})</Button>
+            <Button size="sm" variant={filter === "all" ? "default" : "outline"} onClick={() => { setFilter("all"); setPage(1); }}>All ({allCount})</Button>
           </div>
         }
       />
@@ -78,6 +87,9 @@ export default function Approvals() {
               />
             ))}
           </ul>
+          <div className="px-5 pb-4">
+            <Pager page={page} pageCount={pageCount} total={total} onPage={setPage} />
+          </div>
         </Card>
       )}
     </div>

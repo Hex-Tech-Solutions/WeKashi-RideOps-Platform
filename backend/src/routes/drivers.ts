@@ -4,6 +4,7 @@ import { parsePagination } from '../lib/pagination';
 import {
   createDriver,
   listDrivers,
+  getFleetSummary,
   getDriver,
   updateDriverStatus,
   updateDriverLocation,
@@ -78,7 +79,7 @@ export function createDriversRouter(io: IoServer): Router {
           vendorId = req.query.vendorId as string | undefined;
         }
 
-        const result = await listDrivers({ vendorId, status, q, page, limit });
+        const result = await listDrivers({ vendorId, status, q, withStats: req.query.withStats === '1', page, limit });
         res.json(result);
       } catch (err) {
         next(err);
@@ -86,6 +87,21 @@ export function createDriversRouter(io: IoServer): Router {
     },
   );
 
+  // GET /drivers/summary - vendor dashboard / earnings / sidebar numbers
+  // NOTE: declared BEFORE /:id so Express doesn't treat "summary" as an id.
+  router.get(
+    '/summary',
+    requireRole('vendor'),
+    async (req: AuthRequest, res: Response, next: NextFunction) => {
+      try {
+        const vendorId = await vendorIdFor(req);
+        if (!vendorId) throw new ForbiddenError('Vendor account not found');
+        res.json(await getFleetSummary(vendorId));
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
   // GET /drivers/pending-docs-count — vendor only: number of docs awaiting approval
   // NOTE: must be declared BEFORE /:id so Express doesn't treat "pending-docs-count" as an id
   router.get(

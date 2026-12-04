@@ -139,6 +139,8 @@ export async function listDrivers(filters: {
   status?: string;
   /** Free-text search: name, phone or vehicle number (case-insensitive). */
   q?: string;
+  /** Attach per-driver ride count, completed count and earnings (completed fares). */
+  withStats?: boolean;
   page?: number;
   limit?: number;
 }) {
@@ -170,7 +172,88 @@ export async function listDrivers(filters: {
     prisma.driver.count({ where }),
   ]);
 
-  return { drivers, total, page, limit };
+  if (!filters.withStats) return { drivers, total, page, limit };
+
+  // Per-driver numbers for just this page's drivers, computed in the database over
+  // ALL their rides (not a capped recent-rides list).
+  const grouped = drivers.length
+    ? await prisma.ride.groupBy({
+        by: ['driverId', 'status'],
+        where: { driverId: { in: drivers.map((d) => d.id) } },
+        _count: { _all: true },
+        _sum: { price: true },
+      })
+    : [];
+  const stats = new Map<string, { rides: number; completed: number; earnings: number }>();
+  for (const g of grouped) {
+    if (!g.driverId) continue;
+    const s = stats.get(g.driverId) ?? { rides: 0, completed: 0, earnings: 0 };
+    s.rides += g._count._all;
+    if (g.status === 'completed') {
+      s.completed += g._count._all;
+      s.earnings += g._sum.price ?? 0;
+    }
+    stats.set(g.driverId, s);
+  }
+  return {
+    drivers: drivers.map((d) => ({ ...d, stats: stats.get(d.id) ?? { rides: 0, completed: 0, earnings: 0 } })),
+    total,
+    page,
+    limit,
+  };
+}
+
+/**
+ * Headline numbers for a vendor's dashboard / earnings / sidebar badge. Counted
+ * in the database over the vendor's WHOLE fleet, so they stay right past 20 drivers
+ * and 200 rides.
+ */
+export async function getFleetSummary(vendorId: string) {
+  const base: Prisma.DriverWhereInput = { vendorId, status: { notIn: ['removed', 'rejected'] } };
+  const completedWhere: Prisma.RideWhereInput = { status: 'completed', driver: { vendorId } };
+  const [total, active, online, pending, pendingKyc, blacklisted, completedAgg, topGroups] = await Promise.all([
+    prisma.driver.count({ where: base }),
+    prisma.driver.count({ where: { ...base, status: 'active' } }),
+    prisma.driver.count({ where: { ...base, isOnline: true } }),
+    prisma.driver.count({ where: { vendorId, status: 'pending' } }),
+    prisma.driver.count({ where: { ...base, OR: [{ kycStatus: 'pending' }, { status: 'pending' }] } }),
+    prisma.driver.count({ where: { ...base, status: 'blacklisted' } }),
+    prisma.ride.aggregate({ where: completedWhere, _sum: { price: true }, _count: { _all: true } }),
+    prisma.ride.groupBy({
+      by: ['driverId'],
+      where: completedWhere,
+      _sum: { price: true },
+      _count: { _all: true },
+      orderBy: { _sum: { price: 'desc' } },
+      take: 4,
+    }),
+  ]);
+  const topIds = topGroups.map((g) => g.driverId).filter((id): id is string => !!id);
+  const [topDrivers, rideTotals] = await Promise.all([
+    topIds.length
+      ? prisma.driver.findMany({ where: { id: { in: topIds } }, select: { id: true, fullName: true, rating: true } })
+      : Promise.resolve([]),
+    topIds.length
+      ? prisma.ride.groupBy({ by: ['driverId'], where: { driverId: { in: topIds } }, _count: { _all: true } })
+      : Promise.resolve([]),
+  ]);
+  const top = topGroups
+    .filter((g) => g.driverId)
+    .map((g) => {
+      const d = topDrivers.find((x) => x.id === g.driverId);
+      return {
+        id: g.driverId as string,
+        fullName: d?.fullName ?? 'Driver',
+        rating: d?.rating ?? 0,
+        rides: rideTotals.find((r) => r.driverId === g.driverId)?._count._all ?? g._count._all,
+        earnings: g._sum.price ?? 0,
+      };
+    });
+  return {
+    drivers: { total, active, online, pending, pendingKyc, blacklisted },
+    earnings: { total: completedAgg._sum.price ?? 0, completedRides: completedAgg._count._all },
+    top,
+  };
 }
 
 export async function getDriver(id: string) {

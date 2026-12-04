@@ -7,15 +7,19 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { useDrivers, useCreateDriver } from "@/lib/queries";
+import { Pager } from "@/components/PagedList";
 import { PhoneInput, toE164, isValidMobile } from "@/components/PhoneInput";
 import { normalizeRegNo, isValidRegNo } from "@/lib/vehicleNo";
 import { Car, Fuel, Users, Plus, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 
+const PAGE_SIZE = 12;
 export default function Fleet() {
-  const { data, isLoading } = useDrivers();
+  const [page, setPage] = useState(1);
+  const { data, isLoading } = useDrivers({ page, limit: PAGE_SIZE });
   const createDriver = useCreateDriver();
   const drivers = data?.drivers ?? [];
+  const total = data?.total ?? 0;
   const [open, setOpen] = useState(false);
   // phone = the 10 mobile digits only; "+91" is fixed in the input.
   const [form, setForm] = useState({ name: "", phone: "", vehicleNo: "" });
@@ -69,6 +73,7 @@ export default function Fleet() {
           ))}
         </div>
       )}
+      <Pager page={page} pageCount={Math.max(1, Math.ceil(total / PAGE_SIZE))} total={total} onPage={setPage} />
 
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent>

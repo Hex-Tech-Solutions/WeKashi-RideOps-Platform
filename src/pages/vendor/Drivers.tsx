@@ -4,7 +4,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { useDrivers, useRides, useUpdateDriverStatus, usePendingDocsCount, vehicleSummary } from "@/lib/queries";
+import { useDrivers, useUpdateDriverStatus, usePendingDocsCount, vehicleSummary } from "@/lib/queries";
 import { DriverDetailDrawer } from "@/components/DriverDetailDrawer";
 import { Pager } from "@/components/PagedList";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
@@ -18,17 +18,16 @@ export default function Drivers() {
   const [page, setPage] = useState(1);
   const debouncedQ = useDebouncedValue(q, 300);
   // Search, status filter and paging all run on the server, so every driver is reachable.
-  const { data: driversData, isLoading } = useDrivers({ status, q: debouncedQ, page, limit: PAGE_SIZE });
+  const { data: driversData, isLoading } = useDrivers({ status, q: debouncedQ, page, limit: PAGE_SIZE, withStats: true });
   useEffect(() => { setPage(1); }, [status, debouncedQ]);
-  const { data: ridesData } = useRides({ limit: 200 });
   const { data: pendingData } = usePendingDocsCount();
   const updateStatus = useUpdateDriverStatus();
   const [selectedDriverId, setSelectedDriverId] = useState<string | null>(null);
 
   const drivers = driversData?.drivers ?? [];
-  const rides = ridesData?.rides ?? [];
-  const rideCount = (id: string) => rides.filter((r) => r.driverId === id).length;
-  const earnings = (id: string) => rides.filter((r) => r.driverId === id && r.status === "completed").reduce((s, r) => s + (r.price ?? 0), 0);
+  // Ride count and earnings come from the server (all of a driver's rides).
+  const rideCount = (id: string) => drivers.find((d) => d.id === id)?.stats?.rides ?? 0;
+  const earnings = (id: string) => drivers.find((d) => d.id === id)?.stats?.earnings ?? 0;
 
   const filtered = drivers;
   const total = driversData?.total ?? 0;

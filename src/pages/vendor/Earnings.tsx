@@ -1,29 +1,33 @@
 import { PageHeader, StatCard } from "@/components/RoleLayout";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { useDrivers, useRides, usePayouts } from "@/lib/queries";
+import { useState } from "react";
+import { useDrivers, useDriverSummary, useRides, usePayouts } from "@/lib/queries";
+import { Pager } from "@/components/PagedList";
 import { FileText } from "lucide-react";
 
+const DRIVER_PAGE = 10;
 export default function Earnings() {
-  const { data: driversData } = useDrivers();
-  const { data: ridesData } = useRides({ limit: 200 });
+  // Totals come from the server over the whole fleet; the per-driver list is paged.
+  const { data: summary } = useDriverSummary();
+  const [driverPage, setDriverPage] = useState(1);
+  const { data: driversData } = useDrivers({ page: driverPage, limit: DRIVER_PAGE, withStats: true });
+  const { data: ridesData } = useRides({ status: "completed", limit: 10 });
   const { data: payoutsData } = usePayouts();
-
   const drivers = driversData?.drivers ?? [];
-  const rides = ridesData?.rides ?? [];
+  const completed = ridesData?.rides ?? [];
   const payouts = payoutsData?.payouts ?? [];
-  const completed = rides.filter((r) => r.status === "completed");
-  const total = completed.reduce((s, r) => s + (r.price ?? 0), 0);
+  const total = summary?.earnings.total ?? 0;
+  const completedCount = summary?.earnings.completedRides ?? 0;
+  const driverTotal = driversData?.total ?? 0;
   const paidOut = payouts.filter((p) => p.status === "paid").reduce((s, p) => s + p.amount, 0);
-  const earningsFor = (id: string) => completed.filter((r) => r.driverId === id).reduce((s, r) => s + (r.price ?? 0), 0);
-
   return (
     <div>
       <PageHeader title="Earnings" description="Driver-level earnings from completed rides." />
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
         <StatCard label="Total earnings" value={`₹${(total / 1000).toFixed(1)}k`} accent />
-        <StatCard label="Completed" value={completed.length} hint="Rides finished" />
+        <StatCard label="Completed" value={completedCount} hint="Rides finished" />
         <StatCard label="Paid out" value={`₹${(paidOut / 1000).toFixed(1)}k`} hint="Settled by admin" />
         <StatCard label="Payout records" value={payouts.length} />
       </div>
@@ -76,11 +80,12 @@ export default function Earnings() {
               <div key={d.id} className="flex items-center justify-between p-3 rounded-md bg-secondary text-sm">
                 <div>
                   <div className="font-medium">{d.fullName}</div>
-                  <div className="text-xs text-muted-foreground">{completed.filter((r) => r.driverId === d.id).length} completed</div>
+                  <div className="text-xs text-muted-foreground">{d.stats?.completed ?? 0} completed</div>
                 </div>
-                <span className="font-semibold">₹{earningsFor(d.id).toLocaleString()}</span>
+                <span className="font-semibold">₹{(d.stats?.earnings ?? 0).toLocaleString()}</span>
               </div>
             ))}
+            <Pager page={driverPage} pageCount={Math.max(1, Math.ceil(driverTotal / DRIVER_PAGE))} total={driverTotal} onPage={setDriverPage} />
           </CardContent>
         </Card>
 
@@ -91,7 +96,7 @@ export default function Earnings() {
               <div className="text-sm text-muted-foreground text-center py-12">No completed rides yet. Earnings appear as rides finish.</div>
             ) : (
               <div className="space-y-2">
-                {completed.slice(0, 10).map((r) => (
+                {completed.map((r) => (
                   <div key={r.id} className="flex items-center justify-between p-3 rounded-md bg-secondary text-sm">
                     <div>
                       <span className="font-mono text-xs">{r.id.slice(0, 8)}</span>

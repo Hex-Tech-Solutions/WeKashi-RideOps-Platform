@@ -1542,6 +1542,8 @@ export interface DriverRow {
   seats?: number | null;
   expiredDocTypes?: string[];
   photoUrl?: string | null;
+  /** Present when requested with withStats: ALL the driver's rides, counted by the server. */
+  stats?: { rides: number; completed: number; earnings: number };
 }
 
 /** One-line vehicle summary, e.g. "Sedan · Diesel · 4 seats". Never "null". */
@@ -1579,13 +1581,14 @@ export function useUpdateDriverProfile() {
   });
 }
 
-export function useDrivers(params?: { vendorId?: string; status?: string; q?: string; page?: number; limit?: number }) {
+export function useDrivers(params?: { vendorId?: string; status?: string; q?: string; page?: number; limit?: number; withStats?: boolean }) {
   const sp = new URLSearchParams();
   if (params?.vendorId) sp.set("vendorId", params.vendorId);
   if (params?.status && params.status !== "all") sp.set("status", params.status);
   if (params?.q?.trim()) sp.set("q", params.q.trim());
   if (params?.page) sp.set("page", String(params.page));
   if (params?.limit) sp.set("limit", String(params.limit));
+  if (params?.withStats) sp.set("withStats", "1");
   const qs = sp.toString() ? `?${sp.toString()}` : "";
   return useQuery({
     queryKey: ["drivers", params ?? {}],
@@ -1596,6 +1599,19 @@ export function useDrivers(params?: { vendorId?: string; status?: string; q?: st
   });
 }
 
+/** Vendor headline numbers (dashboard, earnings, sidebar badge), counted by the server over the whole fleet. */
+export interface FleetSummary {
+  drivers: { total: number; active: number; online: number; pending: number; pendingKyc: number; blacklisted: number };
+  earnings: { total: number; completedRides: number };
+  top: Array<{ id: string; fullName: string; rating: number; rides: number; earnings: number }>;
+}
+export function useDriverSummary() {
+  return useQuery({
+    queryKey: ["drivers", "summary"],
+    queryFn: () => api<FleetSummary>("/drivers/summary"),
+    refetchInterval: 30_000,
+  });
+}
 export function useUpdateDriverStatus() {
   const qc = useQueryClient();
   return useMutation({
