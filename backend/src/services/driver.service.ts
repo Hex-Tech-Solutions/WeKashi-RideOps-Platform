@@ -137,7 +137,7 @@ export async function setDriverVehicle(
 export async function listDrivers(filters: {
   vendorId?: string;
   status?: string;
-  /** Free-text search: name, phone or vehicle number (case-insensitive). */
+  /** Free-text search: name, phone(s), DL / gov ID, vehicle number or vendor name (case-insensitive). */
   q?: string;
   /** Attach per-driver ride count, completed count and earnings (completed fares). */
   withStats?: boolean;
@@ -157,7 +157,11 @@ export async function listDrivers(filters: {
     where.OR = [
       { fullName: { contains: q, mode: 'insensitive' } },
       { phone: { contains: q } },
+      { altPhone: { contains: q } },
+      { dlNumber: { contains: q, mode: 'insensitive' } },
+      { govIdNumber: { contains: q, mode: 'insensitive' } },
       { vehicle: { is: { regNo: { contains: q, mode: 'insensitive' } } } },
+      { vendor: { is: { name: { contains: q, mode: 'insensitive' } } } },
     ];
   }
 

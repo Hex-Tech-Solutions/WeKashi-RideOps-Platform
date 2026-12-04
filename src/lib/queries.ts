@@ -1363,8 +1363,12 @@ export interface VendorRow {
   _count?: { drivers: number; vehicles: number; rides: number };
 }
 
-export function useVendors(params?: { limit?: number }) {
-  const qs = params?.limit ? `?limit=${params.limit}` : "";
+export function useVendors(params?: { limit?: number; page?: number; q?: string }) {
+  const sp = new URLSearchParams();
+  if (params?.limit) sp.set("limit", String(params.limit));
+  if (params?.page) sp.set("page", String(params.page));
+  if (params?.q?.trim()) sp.set("q", params.q.trim());
+  const qs = sp.toString() ? `?${sp.toString()}` : "";
   return useQuery({
     queryKey: ["vendors", params ?? {}],
     queryFn: () => api<Paginated<VendorRow>>(`/vendors${qs}`),
@@ -1433,10 +1437,12 @@ export interface TenantRow {
   rideCount: number;
 }
 
-export function useTenants() {
+export function useTenants(q?: string) {
+  const term = q?.trim();
   return useQuery({
-    queryKey: ["tenants"],
-    queryFn: () => api<{ tenants: TenantRow[] }>("/admin/tenants"),
+    queryKey: ["tenants", term ?? ""],
+    queryFn: () => api<{ tenants: TenantRow[] }>(term ? `/admin/tenants?q=${encodeURIComponent(term)}` : "/admin/tenants"),
+    placeholderData: (prev) => prev,
   });
 }
 

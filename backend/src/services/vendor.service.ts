@@ -44,16 +44,39 @@ export async function createVendor(input: CreateVendorInput) {
   });
 }
 
-export async function listVendors(page = 1, limit = 20) {
+export async function listVendors(page = 1, limit = 20, q?: string) {
   const skip = (page - 1) * limit;
+  const term = q?.trim();
+  const where: Prisma.VendorWhereInput = term
+    ? {
+        OR: [
+          { name: { contains: term, mode: 'insensitive' } },
+          { vendorCode: { contains: term, mode: 'insensitive' } },
+          { contactName: { contains: term, mode: 'insensitive' } },
+          { contactPhone: { contains: term } },
+          { contactEmail: { contains: term, mode: 'insensitive' } },
+        ],
+      }
+    : {};
   const [vendors, total] = await Promise.all([
     prisma.vendor.findMany({
+      where,
       skip,
       take: limit,
-      include: { user: { select: { email: true, isActive: true } } },
+      include: {
+        user: { select: { email: true, isActive: true } },
+        // Same drivers the Drivers tab lists: removed / rejected accounts are history only.
+        _count: {
+          select: {
+            drivers: { where: { status: { notIn: ['removed', 'rejected'] } } },
+            vehicles: true,
+            rides: true,
+          },
+        },
+      },
       orderBy: { createdAt: 'desc' },
     }),
-    prisma.vendor.count(),
+    prisma.vendor.count({ where }),
   ]);
   return { vendors, total, page, limit };
 }

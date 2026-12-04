@@ -56,10 +56,10 @@ export default function AdminDrivers() {
             <div className="relative">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
               <Input
-                placeholder="Search…"
+                placeholder="Name, phone, vehicle no., vendor…"
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
-                className="pl-9 h-8 w-48"
+                className="pl-9 h-8 w-64"
               />
             </div>
             <Button size="sm" variant={vendorId === "all" ? "default" : "outline"} onClick={() => setVendorId("all")}>All</Button>
@@ -140,8 +140,8 @@ export default function AdminDrivers() {
                       <td className="px-6 py-3">
                         {d.vehicle ? (
                           <>
-                            <div className="text-xs">{vehicleSummary(d)}</div>
-                            <div className="text-[10px] text-muted-foreground font-mono">{d.vehicle.regNo}</div>
+                            <div className="inline-block rounded border border-gold/60 bg-gold/10 px-2 py-0.5 font-mono text-xs font-bold tracking-wider text-foreground">{d.vehicle.regNo}</div>
+                            <div className="text-[11px] text-muted-foreground mt-0.5">{vehicleSummary(d)}</div>
                           </>
                         ) : (
                           <span className="text-xs text-muted-foreground">—</span>

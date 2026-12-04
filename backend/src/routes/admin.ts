@@ -96,9 +96,10 @@ router.post('/identity-flags/:id/resolve', async (req: AuthRequest, res: Respons
 
 // ─── Tenants (company + supervisor) ─────────────────────────────────────────
 
-router.get('/tenants', async (_req: AuthRequest, res: Response, next: NextFunction) => {
+router.get('/tenants', async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
-    res.json({ tenants: await listTenants() });
+    const q = typeof req.query.q === 'string' ? req.query.q.slice(0, 50) : undefined;
+    res.json({ tenants: await listTenants(q) });
   } catch (err) {
     next(err);
   }

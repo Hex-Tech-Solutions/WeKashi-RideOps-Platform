@@ -7,11 +7,14 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { useTenants, useCreateTenant, useSetTenantActive } from "@/lib/queries";
-import { Plus, Loader2, Power } from "lucide-react";
+import { Plus, Loader2, Power, Search } from "lucide-react";
+import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { toast } from "sonner";
 
 export default function Supervisors() {
-  const { data, isLoading } = useTenants();
+  const [q, setQ] = useState("");
+  const debouncedQ = useDebouncedValue(q, 300);
+  const { data, isLoading } = useTenants(debouncedQ);
   const createTenant = useCreateTenant();
   const setActive = useSetTenantActive();
   const tenants = data?.tenants ?? [];
@@ -32,7 +35,15 @@ export default function Supervisors() {
   return (
     <div>
       <PageHeader title="Tenants & Supervisors" description="Companies and their supervisor logins on Wekashi Cab."
-        actions={<Button className="bg-foreground text-background hover:bg-foreground/90" onClick={() => setOpen(true)}><Plus className="h-4 w-4" /> New tenant</Button>} />
+        actions={
+          <div className="flex items-center gap-2">
+            <div className="relative">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+              <Input placeholder="Name, company, email…" value={q} onChange={(e) => setQ(e.target.value)} className="pl-9 h-9 w-64" />
+            </div>
+            <Button className="bg-foreground text-background hover:bg-foreground/90" onClick={() => setOpen(true)}><Plus className="h-4 w-4" /> New tenant</Button>
+          </div>
+        } />
       <Card className="shadow-card">
         <CardContent className="p-0">
           {isLoading ? (
@@ -52,7 +63,7 @@ export default function Supervisors() {
               </thead>
               <tbody>
                 {tenants.length === 0 && (
-                  <tr><td colSpan={7} className="px-6 py-10 text-center text-muted-foreground">No tenants yet — create your first one.</td></tr>
+                  <tr><td colSpan={7} className="px-6 py-10 text-center text-muted-foreground">No tenants found.</td></tr>
                 )}
                 {tenants.map((t) => (
                   <tr key={t.id} className="border-b last:border-0 hover:bg-muted/40">

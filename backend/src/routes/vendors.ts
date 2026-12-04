@@ -34,7 +34,8 @@ router.use(requireRole('admin'));
 router.get('/', async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
     const { page, limit } = parsePagination(req.query.page, req.query.limit);
-    const result = await listVendors(page, limit);
+    const q = typeof req.query.q === 'string' ? req.query.q.slice(0, 50) : undefined;
+    const result = await listVendors(page, limit, q);
     res.json(result);
   } catch (err) {
     next(err);

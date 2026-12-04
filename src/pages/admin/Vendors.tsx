@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { PageHeader } from "@/components/RoleLayout";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -8,13 +8,21 @@ import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { useVendors, useCreateVendorAccount } from "@/lib/queries";
 import { PhoneInput, toE164, isValidMobile } from "@/components/PhoneInput";
-import { Loader2, Plus } from "lucide-react";
+import { Loader2, Plus, Search } from "lucide-react";
+import { Pager } from "@/components/PagedList";
+import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { toast } from "sonner";
 
+const PAGE_SIZE = 25;
 export default function Vendors() {
-  const { data, isLoading } = useVendors();
+  const [q, setQ] = useState("");
+  const [page, setPage] = useState(1);
+  const debouncedQ = useDebouncedValue(q, 300);
+  const { data, isLoading } = useVendors({ q: debouncedQ, page, limit: PAGE_SIZE });
+  useEffect(() => { setPage(1); }, [debouncedQ]);
   const createVendor = useCreateVendorAccount();
   const vendors = data?.vendors ?? [];
+  const total = data?.total ?? 0;
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState({ company: "", contactName: "", contactEmail: "", contactPhone: "", email: "", password: "" });
 
@@ -33,7 +41,15 @@ export default function Vendors() {
   return (
     <div>
       <PageHeader title="Vendors" description="All onboarded fleet partners."
-        actions={<Button className="bg-foreground text-background hover:bg-foreground/90" onClick={() => setOpen(true)}><Plus className="h-4 w-4" /> New vendor</Button>} />
+        actions={
+          <div className="flex items-center gap-2">
+            <div className="relative">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+              <Input placeholder="Name, code, contact, phone…" value={q} onChange={(e) => setQ(e.target.value)} className="pl-9 h-9 w-64" />
+            </div>
+            <Button className="bg-foreground text-background hover:bg-foreground/90" onClick={() => setOpen(true)}><Plus className="h-4 w-4" /> New vendor</Button>
+          </div>
+        } />
       <Card className="shadow-card">
         <CardContent className="p-0">
           {isLoading ? (
@@ -53,7 +69,7 @@ export default function Vendors() {
               </thead>
               <tbody>
                 {vendors.length === 0 && (
-                  <tr><td colSpan={7} className="px-6 py-10 text-center text-muted-foreground">No vendors yet.</td></tr>
+                  <tr><td colSpan={7} className="px-6 py-10 text-center text-muted-foreground">No vendors found.</td></tr>
                 )}
                 {vendors.map((v) => (
                   <tr key={v.id} className="border-b last:border-0 hover:bg-muted/40">
@@ -77,6 +93,9 @@ export default function Vendors() {
               </tbody>
             </table>
           )}
+          <div className="px-6 pb-4">
+            <Pager page={page} pageCount={Math.max(1, Math.ceil(total / PAGE_SIZE))} total={total} onPage={setPage} />
+          </div>
         </CardContent>
       </Card>
 

@@ -52,9 +52,21 @@ export async function createTenant(input: {
   };
 }
 
-export async function listTenants() {
+export async function listTenants(q?: string) {
+  const term = q?.trim();
   const users = await prisma.user.findMany({
-    where: { role: 'supervisor' },
+    where: {
+      role: 'supervisor',
+      ...(term
+        ? {
+            OR: [
+              { fullName: { contains: term, mode: 'insensitive' } },
+              { email: { contains: term, mode: 'insensitive' } },
+              { org: { contains: term, mode: 'insensitive' } },
+            ],
+          }
+        : {}),
+    },
     orderBy: { createdAt: 'desc' },
     include: { _count: { select: { employees: true, rides: true } } },
   });
