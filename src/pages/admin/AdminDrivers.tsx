@@ -1,30 +1,37 @@
-import { useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { PageHeader } from "@/components/RoleLayout";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { useDrivers, useUpdateDriverStatus, vehicleSummary } from "@/lib/queries";
+import { useDrivers, useVendors, useUpdateDriverStatus, vehicleSummary } from "@/lib/queries";
+import { Pager } from "@/components/PagedList";
+import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { DriverDetailDrawer } from "@/components/DriverDetailDrawer";
 import { Ban, RotateCcw, Loader2, AlertTriangle, Search, Eye } from "lucide-react";
 import { toast } from "sonner";
 
+const PAGE_SIZE = 25;
 export default function AdminDrivers() {
-  const { data, isLoading } = useDrivers();
-  const updateStatus = useUpdateDriverStatus();
-  const [vendor, setVendor] = useState<string>("all");
+  const [vendorId, setVendorId] = useState<string>("all");
   const [q, setQ] = useState("");
+  const [page, setPage] = useState(1);
+  const debouncedQ = useDebouncedValue(q, 300);
+  // Search, vendor filter and paging all run on the server, so every driver is reachable.
+  const { data, isLoading } = useDrivers({
+    vendorId: vendorId === "all" ? undefined : vendorId,
+    q: debouncedQ,
+    page,
+    limit: PAGE_SIZE,
+  });
+  const { data: vendorsData } = useVendors({ limit: 100 });
+  const updateStatus = useUpdateDriverStatus();
   const [selectedDriverId, setSelectedDriverId] = useState<string | null>(null);
-
-  const drivers = data?.drivers ?? [];
-  const vendorNames = useMemo(
-    () => Array.from(new Set(drivers.map((d) => d.vendor?.name).filter(Boolean) as string[])),
-    [drivers],
-  );
-
-  const list = drivers
-    .filter((d) => vendor === "all" || d.vendor?.name === vendor)
-    .filter((d) => d.fullName.toLowerCase().includes(q.toLowerCase()) || d.phone.includes(q));
+  useEffect(() => { setPage(1); }, [vendorId, debouncedQ]);
+  const list = data?.drivers ?? [];
+  const total = data?.total ?? 0;
+  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const vendors = vendorsData?.vendors ?? [];
 
   const statusVariant = (s: string) =>
     s === "active"      ? "border-success/40 text-success"
@@ -55,10 +62,10 @@ export default function AdminDrivers() {
                 className="pl-9 h-8 w-48"
               />
             </div>
-            <Button size="sm" variant={vendor === "all" ? "default" : "outline"} onClick={() => setVendor("all")}>All</Button>
-            {vendorNames.map((v) => (
-              <Button key={v} size="sm" variant={vendor === v ? "default" : "outline"} onClick={() => setVendor(v)}>
-                {v}
+            <Button size="sm" variant={vendorId === "all" ? "default" : "outline"} onClick={() => setVendorId("all")}>All</Button>
+            {vendors.map((v) => (
+              <Button key={v.id} size="sm" variant={vendorId === v.id ? "default" : "outline"} onClick={() => setVendorId(v.id)}>
+                {v.name}
               </Button>
             ))}
           </div>
@@ -90,7 +97,7 @@ export default function AdminDrivers() {
                   {list.length === 0 && (
                     <tr>
                       <td colSpan={9} className="px-6 py-10 text-center text-muted-foreground">
-                        No drivers yet.
+                        No drivers found.
                       </td>
                     </tr>
                   )}
@@ -194,6 +201,9 @@ export default function AdminDrivers() {
                   ))}
                 </tbody>
               </table>
+              <div className="px-6 pb-4">
+                <Pager page={page} pageCount={pageCount} total={total} onPage={setPage} />
+              </div>
             </div>
           )}
         </CardContent>

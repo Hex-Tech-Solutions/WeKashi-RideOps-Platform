@@ -1363,10 +1363,11 @@ export interface VendorRow {
   _count?: { drivers: number; vehicles: number; rides: number };
 }
 
-export function useVendors() {
+export function useVendors(params?: { limit?: number }) {
+  const qs = params?.limit ? `?limit=${params.limit}` : "";
   return useQuery({
-    queryKey: ["vendors"],
-    queryFn: () => api<Paginated<VendorRow>>("/vendors"),
+    queryKey: ["vendors", params ?? {}],
+    queryFn: () => api<Paginated<VendorRow>>(`/vendors${qs}`),
   });
 }
 
@@ -1578,12 +1579,20 @@ export function useUpdateDriverProfile() {
   });
 }
 
-export function useDrivers(params?: { vendorId?: string }) {
-  const qs = params?.vendorId ? `?vendorId=${params.vendorId}` : "";
+export function useDrivers(params?: { vendorId?: string; status?: string; q?: string; page?: number; limit?: number }) {
+  const sp = new URLSearchParams();
+  if (params?.vendorId) sp.set("vendorId", params.vendorId);
+  if (params?.status && params.status !== "all") sp.set("status", params.status);
+  if (params?.q?.trim()) sp.set("q", params.q.trim());
+  if (params?.page) sp.set("page", String(params.page));
+  if (params?.limit) sp.set("limit", String(params.limit));
+  const qs = sp.toString() ? `?${sp.toString()}` : "";
   return useQuery({
     queryKey: ["drivers", params ?? {}],
     queryFn: () => api<Paginated<DriverRow>>(`/drivers${qs}`),
     refetchInterval: 20_000,
+    // Keep the old page on screen while the next one loads (no flicker when paging).
+    placeholderData: (prev) => prev,
   });
 }
 

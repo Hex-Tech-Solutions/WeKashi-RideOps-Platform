@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { PageHeader } from "@/components/RoleLayout";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -6,16 +6,23 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useDrivers, useRides, useUpdateDriverStatus, usePendingDocsCount, vehicleSummary } from "@/lib/queries";
 import { DriverDetailDrawer } from "@/components/DriverDetailDrawer";
+import { Pager } from "@/components/PagedList";
+import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { Search, Ban, RotateCcw, Loader2, AlertTriangle, Eye } from "lucide-react";
 import { toast } from "sonner";
 
+const PAGE_SIZE = 25;
 export default function Drivers() {
-  const { data: driversData, isLoading } = useDrivers();
+  const [q, setQ] = useState("");
+  const [status, setStatus] = useState<"all" | "active" | "pending" | "blacklisted">("all");
+  const [page, setPage] = useState(1);
+  const debouncedQ = useDebouncedValue(q, 300);
+  // Search, status filter and paging all run on the server, so every driver is reachable.
+  const { data: driversData, isLoading } = useDrivers({ status, q: debouncedQ, page, limit: PAGE_SIZE });
+  useEffect(() => { setPage(1); }, [status, debouncedQ]);
   const { data: ridesData } = useRides({ limit: 200 });
   const { data: pendingData } = usePendingDocsCount();
   const updateStatus = useUpdateDriverStatus();
-  const [q, setQ] = useState("");
-  const [status, setStatus] = useState<"all" | "active" | "pending" | "blacklisted">("all");
   const [selectedDriverId, setSelectedDriverId] = useState<string | null>(null);
 
   const drivers = driversData?.drivers ?? [];
@@ -23,9 +30,9 @@ export default function Drivers() {
   const rideCount = (id: string) => rides.filter((r) => r.driverId === id).length;
   const earnings = (id: string) => rides.filter((r) => r.driverId === id && r.status === "completed").reduce((s, r) => s + (r.price ?? 0), 0);
 
-  const filtered = drivers
-    .filter((d) => status === "all" || d.status === status)
-    .filter((d) => d.fullName.toLowerCase().includes(q.toLowerCase()) || d.phone.includes(q));
+  const filtered = drivers;
+  const total = driversData?.total ?? 0;
+  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
   const pendingDocsCount = pendingData?.count ?? 0;
 
@@ -77,7 +84,7 @@ export default function Drivers() {
                 </Button>
               ))}
             </div>
-            <Badge variant="outline" className="ml-auto">{filtered.length} drivers</Badge>
+            <Badge variant="outline" className="ml-auto">{total} drivers</Badge>
           </div>
 
           {/* Table */}
@@ -216,6 +223,9 @@ export default function Drivers() {
                 )}
               </tbody>
             </table>
+          </div>
+          <div className="px-6 pb-4">
+            <Pager page={page} pageCount={pageCount} total={total} onPage={setPage} />
           </div>
         </CardContent>
       </Card>

@@ -137,6 +137,8 @@ export async function setDriverVehicle(
 export async function listDrivers(filters: {
   vendorId?: string;
   status?: string;
+  /** Free-text search: name, phone or vehicle number (case-insensitive). */
+  q?: string;
   page?: number;
   limit?: number;
 }) {
@@ -148,6 +150,14 @@ export async function listDrivers(filters: {
   const where: Record<string, unknown> = { status: { notIn: ['removed', 'rejected'] } };
   if (filters.vendorId) where.vendorId = filters.vendorId;
   if (filters.status && filters.status !== 'removed' && filters.status !== 'rejected') where.status = filters.status;
+  const q = filters.q?.trim();
+  if (q) {
+    where.OR = [
+      { fullName: { contains: q, mode: 'insensitive' } },
+      { phone: { contains: q } },
+      { vehicle: { is: { regNo: { contains: q, mode: 'insensitive' } } } },
+    ];
+  }
 
   const [drivers, total] = await Promise.all([
     prisma.driver.findMany({
